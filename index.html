@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>嗡聲抵銷實驗室</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600&family=Noto+Sans+TC:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm lab instrument, precise and friendly
+   IDEA: a scientific plate — the spectrum is the specimen, waves are the annotation
+   PICTURE: live spectrum with the hum peak marked; noise, anti-noise and their sum as waves
+   COLOUR and TYPE: white, ink, carmine = noise, prussian = anti-noise; Literata numerals + Noto Sans TC
+   LAYOUT: title, spectrum full width, then manual and auto panels side by side, stacked on phones */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaf0);--mute:light-dark(#5a6070,#9aa1b2);--line:light-dark(#e3e5ea,#262b35);--panel:light-dark(#f6f7f9,#161a22);--noise:light-dark(#c1121f,#ff5a63);--anti:light-dark(#0b4f8a,#5aa8f0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.08;margin:0 0 8px;font-weight:500;text-wrap:balance}
+h2{font-size:20px;font-weight:500;margin:0 0 4px}
+.lead{color:var(--mute);max-width:62ch;margin:0}
+.num{font-family:Literata,Georgia,serif;font-weight:600;font-variant-numeric:tabular-nums}
+.fig{position:relative;height:clamp(240px,38vw,380px);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:18px 0 12px}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,select{font:inherit;font-size:16px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.anti{background:var(--anti);color:#fff;border-color:var(--anti)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--anti);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+input[type=number]{font:inherit;font-size:16px;width:7.5em;min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--anti);min-height:32px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+.card{padding-top:18px;border-top:3px solid var(--ink)}
+.card.auto{border-top-color:var(--anti)}
+label{display:block;font-size:14px;color:var(--mute);margin:14px 0 2px}
+.big{font-size:clamp(34px,6vw,52px);line-height:1}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.stats div{background:var(--panel);border-radius:8px;padding:10px 12px}
+.stats b{display:block;font-size:13px;font-weight:400;color:var(--mute)}
+.stats span{font-size:24px}
+.msg{font-size:14px;color:var(--mute);min-height:1.6em;margin:8px 0 0}
+.warn{color:var(--noise)}
+.wave{position:relative;height:150px;margin-top:14px}
+.wave canvas{position:absolute;inset:0;width:100%;height:100%}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.key i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+ol{padding-left:1.3em;margin:8px 0}li{margin:4px 0}
+.notes{font-size:14px;color:var(--mute);border-top:1px solid var(--line)}
+@media(max-width:700px){.grid{grid-template-columns:minmax(0,1fr)}.stats span{font-size:20px}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:0">
+  <h1>嗡聲抵銷實驗室</h1>
+  <p class="lead">找出抽油煙機最吵的那個單音，播一個反相的同頻聲波把它抵銷。先手動聽拍頻，再讓麥克風自動追蹤。</p>
+</header>
+
+<section class="band" style="padding-top:18px">
+  <h2>1. 找出嗡聲頻率</h2>
+  <div class="row" style="margin-top:8px">
+    <button id="bMic" class="pri">開麥克風即時分析</button>
+    <button id="bFile">上傳錄音或影片</button>
+    <input id="file" type="file" accept="audio/*,video/*" hidden>
+    <span class="num" style="margin-left:auto">尖峰 <span id="peak" class="big">—</span> Hz</span>
+    <button id="bUse" disabled>設為目標頻率</button>
+  </div>
+  <div class="fig"><canvas id="spec"></canvas></div>
+  <p id="specMsg" class="msg">頻譜會顯示在這裡。紅線是最大尖峰，藍線是目前的目標頻率。</p>
+</section>
+
+<section class="band grid" style="padding-top:0">
+  <div class="card">
+    <h2>2. 手動播放抵銷音</h2>
+    <label for="freq">頻率（Hz）</label>
+    <div class="row">
+      <button data-df="-1">−1</button><button data-df="-0.1">−0.1</button>
+      <input id="freq" type="number" step="0.1" min="30" max="2000" value="266.0" class="num">
+      <button data-df="0.1">+0.1</button><button data-df="1">+1</button>
+    </div>
+    <label for="vol">音量 <span id="volv" class="num"></span></label>
+    <input id="vol" type="range" min="0" max="1" step="0.01" value="0.15">
+    <label for="ph">相位 <span id="phv" class="num"></span>°</label>
+    <input id="ph" type="range" min="0" max="359" step="1" value="180">
+    <div class="row" style="margin-top:12px">
+      <button id="bPlay" class="pri">播放</button>
+      <button data-dp="-10">相位 −10°</button><button data-dp="10">相位 +10°</button>
+    </div>
+    <ol class="msg">
+      <li>喇叭放在抽油煙機旁，音量從小開始。</li>
+      <li>聽到「嗡哇嗡哇」的拍頻時，用 ±0.1 微調頻率，直到拍頻變得很慢。</li>
+      <li>再轉動相位滑桿，找出最安靜的位置。</li>
+    </ol>
+  </div>
+
+  <div class="card auto">
+    <h2>3. 自動追蹤抵銷</h2>
+    <p class="msg" style="margin-top:0">需要麥克風。麥克風放在你的頭部位置，喇叭靠近噪音源。音量滑桿就是自動模式的最大輸出。</p>
+    <div class="stats">
+      <div><b>原始嗡聲</b><span id="sD" class="num">—</span></div>
+      <div><b>抵銷後</b><span id="sE" class="num">—</span></div>
+      <div><b>降低</b><span id="sR" class="num">—</span></div>
+    </div>
+    <div class="row">
+      <button id="bAuto" class="anti">開始自動抵銷</button>
+      <button id="bReid" disabled>重新校正</button>
+      <label style="margin:0;display:flex;align-items:center;gap:6px"><input id="track" type="checkbox" checked style="width:20px;height:20px">自動追頻</label>
+    </div>
+    <p id="autoMsg" class="msg"></p>
+    <div class="wave"><canvas id="wave"></canvas></div>
+    <div class="key"><span><i style="background:var(--noise)"></i>噪音</span><span><i style="background:var(--anti)"></i>抵銷音</span><span><i style="background:var(--ink)"></i>你聽到的</span><span id="waveNote"></span></div>
+  </div>
+</section>
+
+<footer class="band notes">
+  <p><b>麥克風無法使用？</b> 在 Claude 內嵌顯示時，瀏覽器不允許網頁使用麥克風。這時第 1 步的上傳分析和第 2 步的手動播放仍可使用；要用即時分析和自動抵銷，請把這個 HTML 檔下載後用 Chrome 或 Safari 直接開啟，或放到 GitHub Pages 這類 https 網址。</p>
+  <p><b>注意：</b> 抵銷只在麥克風附近幾十公分內有效，換位置可能變大聲。iPhone 開麥克風時聲音常會改從聽筒出來，建議用筆電搭配外接喇叭。請保持音量適中，長時間高音量的單音會讓人不舒服。</p>
+</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const TAU=Math.PI*2;
+const S={f:266,vol:.15,ph:180,playing:false,mode:'manual'};
+try{const s=JSON.parse(localStorage.getItem('anc-lab')||'{}');if(s.f)S.f=s.f;if(s.vol!=null)S.vol=s.vol;if(s.ph!=null)S.ph=s.ph}catch(e){}
+const save=()=>{try{localStorage.setItem('anc-lab',JSON.stringify({f:S.f,vol:S.vol,ph:S.ph}))}catch(e){}};
+let ctx,node,analyser,mic=null,micBuf,spec=null,peakF=null,phi=0,fs=48000,Nblk=4800;
+const acc={r:0,i:0,n:0};
+const A={W:[0,0],Wapp:[0,0],G:null,state:'idle',settle:0,E0:null,delta:.05,D:null,E:null,Dsm:null,Esm:null,bad:0,Dprev:null};
+const SET=3,MU=.3;
+const cm=(a,b)=>[a[0]*b[0]-a[1]*b[1],a[0]*b[1]+a[1]*b[0]];
+const cd=(a,b)=>{const m=b[0]*b[0]+b[1]*b[1]||1e-12;return[(a[0]*b[0]+a[1]*b[1])/m,(a[1]*b[0]-a[0]*b[1])/m]};
+const cs=(a,b)=>[a[0]-b[0],a[1]-b[1]];
+const ab=a=>Math.hypot(a[0],a[1]);
+const db=x=>20*Math.log10(x+1e-9);
+const sm=(o,v)=>o==null?v:o*.8+v*.2;
+
+function curW(){
+  if(S.mode==='auto')return A.Wapp;
+  const r=S.ph*Math.PI/180;return[S.vol*Math.cos(r),S.vol*Math.sin(r)];
+}
+function ensureCtx(){
+  if(ctx)return;
+  ctx=new (window.AudioContext||window.webkitAudioContext)();fs=ctx.sampleRate;Nblk=Math.round(fs*.1);
+  node=ctx.createScriptProcessor(2048,1,1);
+  node.onaudioprocess=e=>{
+    const inp=e.inputBuffer.getChannelData(0),out=e.outputBuffer.getChannelData(0);
+    let w=curW(),dphi=TAU*S.f/fs;
+    for(let i=0;i<out.length;i++){
+      const c=Math.cos(phi),s=Math.sin(phi);
+      out[i]=S.playing?w[0]*c-w[1]*s:0;
+      const x=inp[i];acc.r+=x*c;acc.i-=x*s;acc.n++;
+      phi+=dphi;if(phi>TAU)phi-=TAU;
+      if(acc.n>=Nblk){block([2*acc.r/acc.n,2*acc.i/acc.n],w);acc.r=acc.i=acc.n=0;w=curW();dphi=TAU*S.f/fs}
+    }
+  };
+  node.connect(ctx.destination);
+}
+async function ensureMic(){
+  ensureCtx();if(ctx.state!=='running')await ctx.resume();
+  if(mic)return true;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){micFail();return false}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+    mic=ctx.createMediaStreamSource(st);
+    analyser=ctx.createAnalyser();analyser.fftSize=32768;analyser.smoothingTimeConstant=.6;micBuf=new Float32Array(analyser.frequencyBinCount);
+    mic.connect(analyser);mic.connect(node);return true;
+  }catch(e){micFail();return false}
+}
+function micFail(){
+  const t='這裡無法使用麥克風。上傳分析和手動播放仍可使用；要自動抵銷，請下載這個 HTML 檔用瀏覽器直接開啟。';
+  $('specMsg').textContent=t;$('specMsg').className='msg warn';$('autoMsg').textContent=t;$('autoMsg').className='msg warn';
+}
+
+function block(E,wUsed){
+  A.E=E;A.Esm=sm(A.Esm,db(ab(E)));
+  if(S.mode!=='auto')return;
+  if(A.settle>0){A.settle--;return}
+  if(A.state==='lock'){
+    if(A.Ep){const r=cm(E,[A.Ep[0],-A.Ep[1]]);const df=Math.atan2(r[1],r[0])/(TAU*Nblk/fs);S.f=Math.round((S.f+Math.max(-2,Math.min(2,df*.7)))*1000)/1000}
+    A.Ep=E;if(++A.lk>=15){A.state='id0';msg('頻率已鎖定 '+S.f.toFixed(2)+' Hz，校正喇叭中…')}
+    return;
+  }
+  if(A.state==='id0'){A.E0=E;A.Wapp=[A.W[0]+A.delta,A.W[1]];A.state='id1';A.settle=SET;return}
+  if(A.state==='id1'){A.E1=E;A.Wapp=A.W.slice();A.state='id2';A.settle=SET;return}
+  if(A.state==='id2'){
+    const base=[(A.E0[0]+E[0])/2,(A.E0[1]+E[1])/2],dE=cs(A.E1,base);A.G=cd(dE,[A.delta,0]);A.state='run';A.settle=SET;A.Dprev=null;A.bad=0;
+    const weak=ab(dE)<.15*ab(base);
+    msg(weak?'喇叭的聲音太小或離麥克風太遠，抵銷可能不穩。可以調大音量後按「重新校正」。':'校正完成，正在抵銷並追蹤頻率。',weak);
+    return;
+  }
+  if(A.state!=='run')return;
+  const D=cs(E,cm(A.G,wUsed));A.D=D;A.Dsm=sm(A.Dsm,db(ab(D)));
+  let W=cs(A.W,cd(E,A.G).map(v=>v*MU));const m=ab(W);if(m>S.vol){W=W.map(v=>v*S.vol/m)}
+  A.W=W;A.Wapp=W;
+  if($('track').checked&&A.Dprev&&ab(D)>1e-5){
+    const r=cm(D,[A.Dprev[0],-A.Dprev[1]]);let df=Math.atan2(r[1],r[0])/(TAU*Nblk/fs);
+    df=Math.max(-.5,Math.min(.5,df*.3));if(Math.abs(df)>.002){S.f=Math.round((S.f+df)*1000)/1000}
+  }
+  A.Dprev=D;
+  if(ab(E)>1.3*ab(D)&&ab(D)>1e-5){if(++A.bad>8)reid('抵銷變差，重新校正中…')}else A.bad=0;
+}
+function reid(t){
+  A.W=[0,0];A.Wapp=[0,0];A.Ep=null;A.lk=0;A.settle=SET;A.delta=Math.max(.02,.5*S.vol);
+  A.state=$('track').checked?'lock':'id0';
+  msg(t||($('track').checked?'鎖定頻率中：先聽 1.5 秒噪音…':'校正中：會短暫播放測試音…'));
+}
+function msg(t,w){$('autoMsg').textContent=t;$('autoMsg').className='msg'+(w?' warn':'')}
+
+function fft(re,im){
+  const n=re.length;
+  for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+  for(let len=2;len<=n;len<<=1){const a=-TAU/len,wr=Math.cos(a),wi=Math.sin(a);
+    for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const p=i+k,q=p+len/2,tr=re[q]*cr-im[q]*ci,ti=re[q]*ci+im[q]*cr;re[q]=re[p]-tr;im[q]=im[p]-ti;re[p]+=tr;im[p]+=ti;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}
+}
+function welch(x,rate){
+  let N=32768;while(N>x.length&&N>1024)N>>=1;
+  const P=new Float64Array(N/2),w=new Float64Array(N);for(let i=0;i<N;i++)w[i]=.5-.5*Math.cos(TAU*i/(N-1));
+  let cnt=0;
+  for(let s=0;s+N<=x.length;s+=N/2){const re=new Float64Array(N),im=new Float64Array(N);for(let i=0;i<N;i++)re[i]=x[s+i]*w[i];fft(re,im);for(let k=0;k<N/2;k++)P[k]+=re[k]*re[k]+im[k]*im[k];cnt++}
+  const d=new Float32Array(N/2);for(let k=0;k<N/2;k++)d[k]=10*Math.log10(P[k]/Math.max(cnt,1)+1e-20);
+  return{d,df:rate/N};
+}
+function findPeak(d,df){
+  let k0=Math.ceil(50/df),k1=Math.min(d.length-2,Math.floor(1000/df)),b=k0;
+  for(let k=k0;k<=k1;k++)if(d[k]>d[b])b=k;
+  const a=d[b-1],c=d[b+1],p=.5*(a-c)/(a-2*d[b]+c||1);return(b+(isFinite(p)?p:0))*df;
+}
+function drawSpec(){
+  const cv=$('spec'),W=cv.clientWidth,H=cv.clientHeight,r=devicePixelRatio||1;
+  if(cv.width!==W*r){cv.width=W*r;cv.height=H*r}
+  const g=cv.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,W,H);
+  const st=getComputedStyle(document.body),ink=st.getPropertyValue('--ink'),mute=st.getPropertyValue('--mute'),line=st.getPropertyValue('--line'),noise=st.getPropertyValue('--noise'),anti=st.getPropertyValue('--anti');
+  const f0=30,f1=1000,L=Math.log10(f0),R=Math.log10(f1),pl=8,pr=8,pt=14,pb=24;
+  const X=f=>pl+(Math.log10(f)-L)/(R-L)*(W-pl-pr);
+  g.font='12px "Noto Sans TC",sans-serif';g.fillStyle=mute;g.strokeStyle=line;g.lineWidth=1;
+  const ticks=W<520?[50,100,300,1000]:[30,50,100,200,300,500,1000];
+  for(const t of ticks){const x=X(t);g.beginPath();g.moveTo(x,pt);g.lineTo(x,H-pb);g.stroke();g.textAlign=t===1000?'right':t===30?'left':'center';g.fillText(t+' Hz',x,H-6)}
+  if(!spec)return;
+  const{d,df}=spec;let mx=-200;const k0=Math.floor(f0/df),k1=Math.min(d.length-1,Math.ceil(f1/df));
+  for(let k=k0;k<=k1;k++)if(d[k]>mx)mx=d[k];
+  const Y=v=>pt+(mx+3-v)/65*(H-pt-pb);
+  g.strokeStyle=ink;g.lineWidth=1.5;g.beginPath();let first=true;
+  for(let k=Math.max(1,k0);k<=k1;k++){const x=X(k*df),y=Math.min(H-pb,Y(d[k]));first?g.moveTo(x,y):g.lineTo(x,y);first=false}
+  g.stroke();
+  const mark=(f,c,txt,up)=>{if(f<f0||f>f1)return;const x=X(f);g.strokeStyle=c;g.lineWidth=1.5;g.setLineDash([4,3]);g.beginPath();g.moveTo(x,pt);g.lineTo(x,H-pb);g.stroke();g.setLineDash([]);g.fillStyle=c;g.textAlign=x>W-90?'right':'left';g.fillText(txt,x+(x>W-90?-6:6),up?pt+12:pt+30)};
+  if(peakF)mark(peakF,noise,'尖峰 '+peakF.toFixed(1),true);
+  mark(S.f,anti,'目標 '+S.f.toFixed(1),false);
+}
+function drawWave(){
+  const cv=$('wave'),W=cv.clientWidth,H=cv.clientHeight,r=devicePixelRatio||1;
+  if(cv.width!==W*r){cv.width=W*r;cv.height=H*r}
+  const g=cv.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,W,H);
+  const st=getComputedStyle(document.body);
+  let n,a,real=false;
+  if(S.mode==='auto'&&A.state==='run'&&A.D){n=A.D;a=cm(A.G,A.W);real=true}
+  else{n=[1,0];const rr=S.ph*Math.PI/180;a=[Math.cos(rr),Math.sin(rr)]}
+  const s=[n[0]+a[0],n[1]+a[1]],m=Math.max(ab(n),ab(a),ab(s),1e-9);
+  $('waveNote').textContent=real?'實測（目標頻率）':'示意：假設兩者音量相同';
+  const line=(z,c,w)=>{g.strokeStyle=c;g.lineWidth=w;g.beginPath();for(let x=0;x<=W;x+=2){const t=x/W*2*TAU,y=H/2-(z[0]*Math.cos(t)-z[1]*Math.sin(t))/m*(H/2-8);x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()};
+  line(n,st.getPropertyValue('--noise'),1.5);line(a,st.getPropertyValue('--anti'),1.5);line(s,st.getPropertyValue('--ink'),3);
+}
+let lastPeak=0;
+function loop(t){
+  if(analyser&&mic){analyser.getFloatFrequencyData(micBuf);spec={d:micBuf,df:fs/analyser.fftSize};if(t-lastPeak>250){peakF=findPeak(micBuf,spec.df);$('peak').textContent=peakF.toFixed(1);$('bUse').disabled=false;lastPeak=t}}
+  drawSpec();drawWave();
+  if(S.mode==='auto'){
+    if(document.activeElement!==$('freq'))$('freq').value=S.f.toFixed(2);
+    if(A.state==='run'&&A.Dsm!=null){$('sD').textContent=A.Dsm.toFixed(0)+' dB';$('sE').textContent=A.Esm.toFixed(0)+' dB';$('sR').textContent=Math.max(0,A.Dsm-A.Esm).toFixed(1)+' dB'}
+  }
+  requestAnimationFrame(loop);
+}
+
+function syncUI(){$('freq').value=S.f.toFixed(1);$('vol').value=S.vol;$('volv').textContent=Math.round(S.vol*100)+'%';$('ph').value=S.ph;$('phv').textContent=S.ph;save()}
+$('freq').addEventListener('change',()=>{const v=parseFloat($('freq').value);if(v>=30&&v<=2000)S.f=v;syncUI()});
+document.querySelectorAll('[data-df]').forEach(b=>b.addEventListener('click',()=>{S.f=Math.round((S.f+parseFloat(b.dataset.df))*10)/10;syncUI()}));
+document.querySelectorAll('[data-dp]').forEach(b=>b.addEventListener('click',()=>{S.ph=(S.ph+parseInt(b.dataset.dp)+360)%360;syncUI()}));
+$('vol').addEventListener('input',()=>{S.vol=parseFloat($('vol').value);syncUI()});
+$('ph').addEventListener('input',()=>{S.ph=parseInt($('ph').value);syncUI()});
+$('bPlay').addEventListener('click',async()=>{
+  try{ensureCtx();await ctx.resume()}catch(e){$('specMsg').textContent='瀏覽器無法播放聲音。';return}
+  if(S.mode==='auto')stopAuto();
+  S.playing=!S.playing;$('bPlay').textContent=S.playing?'停止':'播放';
+});
+$('bMic').addEventListener('click',async()=>{if(await ensureMic()){$('specMsg').textContent='即時分析中。把手機或麥克風放在炒菜時頭部的位置。';$('specMsg').className='msg';$('bMic').disabled=true}});
+$('bFile').addEventListener('click',()=>$('file').click());
+$('file').addEventListener('change',async()=>{
+  const f=$('file').files[0];if(!f)return;$('specMsg').className='msg';$('specMsg').textContent='分析中…';
+  try{
+    ensureCtx();const buf=await ctx.decodeAudioData(await f.arrayBuffer());
+    const x=new Float32Array(buf.length);for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)x[i]+=d[i]/buf.numberOfChannels}
+    const r=welch(x,buf.sampleRate);spec=r;peakF=findPeak(r.d,r.df);$('peak').textContent=peakF.toFixed(1);$('bUse').disabled=false;
+    $('specMsg').textContent='已分析「'+f.name+'」，長度 '+buf.duration.toFixed(1)+' 秒。';
+  }catch(e){$('specMsg').textContent='無法讀取這個檔案，試試 m4a、mp3 或 wav。';$('specMsg').className='msg warn'}
+});
+$('bUse').addEventListener('click',()=>{if(peakF){S.f=Math.round(peakF*10)/10;syncUI()}});
+function stopAuto(){S.mode='manual';S.playing=false;A.state='idle';$('bAuto').textContent='開始自動抵銷';$('bReid').disabled=true;$('bPlay').textContent='播放';syncUI()}
+$('bAuto').addEventListener('click',async()=>{
+  if(S.mode==='auto'){stopAuto();msg('已停止。');return}
+  if(!(await ensureMic()))return;
+  if(S.vol<.02){S.vol=.15;syncUI()}
+  S.playing=true;S.mode='auto';A.W=[0,0];A.Wapp=[0,0];A.Dsm=A.Esm=null;A.D=null;reid();
+  $('bAuto').textContent='停止自動抵銷';$('bReid').disabled=false;$('bPlay').textContent='播放';
+});
+$('bReid').addEventListener('click',()=>reid());
+syncUI();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
